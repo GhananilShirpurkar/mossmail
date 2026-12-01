@@ -4,6 +4,18 @@
 
 MossMail is a local-first email triage assistant. Import up to 20 recent Gmail inbox messages at a time, inspect rule-based recommendations, and record what needs review, what can wait, and what you have resolved. AI summaries and durable background timers are optional integrations configured separately. Nothing is sent, drafted, deleted, archived, labeled, or marked read in Gmail.
 
+## Architecture
+
+```mermaid
+flowchart LR
+    A[Gmail<br/>read-only OAuth] -->|OAuth PKCE| B[inbox sync]
+    B --> C[decision_engine.py<br/>deterministic policy]
+    C --> D[(SQLite<br/>decisions + audit log)]
+    C -.->|optional| E[Gemini / Ollama<br/>summarization]
+    D -.->|optional| F[Temporal<br/>background timer]
+    F -.-> C
+```
+
 ## See it in a minute
 
 [![Animated walkthrough of MossMail with a clearly labeled fictional test inbox](docs/mossmail-demo-current.gif)](docs/mossmail-demo-current.mp4)
