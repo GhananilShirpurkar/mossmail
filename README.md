@@ -146,6 +146,22 @@ Temporal tests download/run a real SDK test server and cover workflow signals, t
 
 To reproduce isolated screenshots: `python scripts/capture_ui.py` (requires `playwright install chromium`). The capture tool creates labeled test messages only in a temporary workspace and never uses your inbox or keyring.
 
+## Results
+
+*In N test sessions, triaged X emails; Y deferred, Z escalated; 0 Gmail mutations.* <!-- TODO: update with real numbers -->
+
+<!-- TODO(ghana): fill from test session logs -->
+| Metric | Value |
+| --- | --- |
+| test sessions | N |
+| emails triaged | X |
+| deferred | Y |
+| escalated | Z |
+| archived | TBD |
+| Gmail mutations | 0 |
+
+0 Gmail mutations is a hard invariant, enforced by read-only OAuth scope — not a bug count.
+
 ## License and attribution
 
 [MIT](LICENSE). Model weights and dependencies retain their own licenses; no model weights are distributed here.
