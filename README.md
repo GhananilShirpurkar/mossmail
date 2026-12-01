@@ -35,6 +35,24 @@ The [hosted landing page](https://mossmail.streamlit.app/) presents the recordin
 
 There is no measured classification accuracy or time-saving claim. Risk scores are heuristics, and this remains a single-user local tool.
 
+## Design decisions
+
+### Deterministic policy runs before AI
+
+I wanted triage recommendations you can trust and audit, not black-box LLM guesses. Whenever messages are synced or seeded, `decide()` in [`mossmail/decision_engine.py`](mossmail/decision_engine.py) evaluates deterministic safety guards (urgent, financial, legal, security, and deadline signals, protected senders, attachments, and parse uncertainty) to assign `Needs review`, `Safe to defer`, or `Escalated` and persists the result in SQLite before any model runs. Gemini and Ollama in [`mossmail/summarizer.py`](mossmail/summarizer.py) only summarize on explicit user request, have no mailbox or ledger write tools, and never feed back into `decide()`. Every state change also writes a keyed entry to SQLite's `events` table so each decision keeps a reproducible audit trail.
+
+### OS keyring with explicit fallback consent
+
+Storing OAuth tokens and API keys silently in plaintext dotfiles is an easy way to leak credentials. [`CredentialStore`](mossmail/credentials.py) prefers the OS keyring (macOS Keychain, Windows Credential Locker, or Secret Service via `keyring`) and rejects null or failing backends. When no usable keyring exists, `set_secret()` raises `InsecureStorageError` unless the user checks an explicit consent box in [`app.py`](app.py), which clearly warns that the fallback file (`.local/credentials.json`, or `MOSSMAIL_CREDS_FILE`) uses `0600` permissions without encryption at rest. There are never any silent plaintext writes.
+
+### Temporal over cron / APScheduler
+
+Background snooze timers need to survive real-world interruptions: cron misses jobs while a laptop is asleep, and APScheduler loses in-memory state if the process restarts. I used the `DeferredMessage` workflow in [`mossmail/workflows.py`](mossmail/workflows.py) so timers, follow-up signals, and activity retries (`RetryPolicy` up to 5 attempts) survive crashes and restarts with an auditable Temporal workflow history and deterministic replay. Idempotency keys and parking `cycle` checks in [`mossmail/storage.py`](mossmail/storage.py) ensure replayed or retried activities never duplicate transitions or overwrite newer cycles. Temporal is also strictly optional—without a worker running, the app still works and reconciles expired local deadlines whenever you open the inbox.
+
+### Read-only Gmail scope as a feature
+
+Giving an automated inbox tool write permissions turns every bug or prompt injection into a data-loss risk. [`GmailProvider`](mossmail/mailbox/gmail.py) enforces `gmail.readonly` at authorization URL construction and rejects any broader scope with `ScopeViolationError` during both token exchange and refresh, using OAuth 2.0 PKCE with `S256` and `state` validation. That makes the "0 Gmail mutations" guarantee (nothing is sent, drafted, deleted, archived, labeled, or marked read in Gmail) a hard design boundary rather than a missing feature. Every triage action in MossMail is strictly a local suggestion in SQLite that you choose whether to act on.
+
 ## Run locally
 
 Requires Python 3.12+. The app uses the runtime requirements below; contributor tests and screenshot tooling use the separate `requirements-dev.txt`.
