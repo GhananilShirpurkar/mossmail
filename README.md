@@ -4,6 +4,18 @@
 
 MossMail is a local-first email triage assistant. Import up to 20 recent Gmail inbox messages at a time, inspect rule-based recommendations, and record what needs review, what can wait, and what you have resolved. AI summaries and durable background timers are optional integrations configured separately. Nothing is sent, drafted, deleted, archived, labeled, or marked read in Gmail.
 
+## Architecture
+
+```mermaid
+flowchart LR
+    A[Gmail<br/>read-only OAuth] -->|OAuth PKCE| B[inbox sync]
+    B --> C[decision_engine.py<br/>deterministic policy]
+    C --> D[(SQLite<br/>decisions + audit log)]
+    C -.->|optional| E[Gemini / Ollama<br/>summarization]
+    D -.->|optional| F[Temporal<br/>background timer]
+    F -.-> C
+```
+
 ## See it in a minute
 
 [![Animated walkthrough of MossMail with a clearly labeled fictional test inbox](docs/mossmail-demo-current.gif)](docs/mossmail-demo-current.mp4)
@@ -22,6 +34,24 @@ The [hosted landing page](https://mossmail.streamlit.app/) presents the recordin
 - **Optional background timers:** a separate Temporal server, worker, and CLI. The normal UI checks local deadlines when the app runs.
 
 There is no measured classification accuracy or time-saving claim. Risk scores are heuristics, and this remains a single-user local tool.
+
+## Design decisions
+
+### Deterministic policy runs before AI
+
+I wanted triage recommendations you can trust and audit, not black-box LLM guesses. Whenever messages are synced or seeded, `decide()` in [`mossmail/decision_engine.py`](mossmail/decision_engine.py) evaluates deterministic safety guards (urgent, financial, legal, security, and deadline signals, protected senders, attachments, and parse uncertainty) to assign `Needs review`, `Safe to defer`, or `Escalated` and persists the result in SQLite before any model runs. Gemini and Ollama in [`mossmail/summarizer.py`](mossmail/summarizer.py) only summarize on explicit user request, have no mailbox or ledger write tools, and never feed back into `decide()`. Every state change also writes a keyed entry to SQLite's `events` table so each decision keeps a reproducible audit trail.
+
+### OS keyring with explicit fallback consent
+
+Storing OAuth tokens and API keys silently in plaintext dotfiles is an easy way to leak credentials. [`CredentialStore`](mossmail/credentials.py) prefers the OS keyring (macOS Keychain, Windows Credential Locker, or Secret Service via `keyring`) and rejects null or failing backends. When no usable keyring exists, `set_secret()` raises `InsecureStorageError` unless the user checks an explicit consent box in [`app.py`](app.py), which clearly warns that the fallback file (`.local/credentials.json`, or `MOSSMAIL_CREDS_FILE`) uses `0600` permissions without encryption at rest. There are never any silent plaintext writes.
+
+### Temporal over cron / APScheduler
+
+Background snooze timers need to survive real-world interruptions: cron misses jobs while a laptop is asleep, and APScheduler loses in-memory state if the process restarts. I used the `DeferredMessage` workflow in [`mossmail/workflows.py`](mossmail/workflows.py) so timers, follow-up signals, and activity retries (`RetryPolicy` up to 5 attempts) survive crashes and restarts with an auditable Temporal workflow history and deterministic replay. Idempotency keys and parking `cycle` checks in [`mossmail/storage.py`](mossmail/storage.py) ensure replayed or retried activities never duplicate transitions or overwrite newer cycles. Temporal is also strictly optional—without a worker running, the app still works and reconciles expired local deadlines whenever you open the inbox.
+
+### Read-only Gmail scope as a feature
+
+Giving an automated inbox tool write permissions turns every bug or prompt injection into a data-loss risk. [`GmailProvider`](mossmail/mailbox/gmail.py) enforces `gmail.readonly` at authorization URL construction and rejects any broader scope with `ScopeViolationError` during both token exchange and refresh, using OAuth 2.0 PKCE with `S256` and `state` validation. That makes the "0 Gmail mutations" guarantee (nothing is sent, drafted, deleted, archived, labeled, or marked read in Gmail) a hard design boundary rather than a missing feature. Every triage action in MossMail is strictly a local suggestion in SQLite that you choose whether to act on.
 
 ## Run locally
 
@@ -115,6 +145,22 @@ MOSSMAIL_TEMPORAL_TESTS=1 pytest -q tests/test_temporal.py
 Temporal tests download/run a real SDK test server and cover workflow signals, time skipping, worker restart and history replay. Most Gmail and Gemini tests use HTTP mocks; OAuth has a real local callback-server test. Passing these tests does not establish live Google account compatibility, provider availability, deployment security, or production readiness. See [current verification notes](docs/validation.md) and [rendered UI screenshots](docs/screenshots/current/README.md).
 
 To reproduce isolated screenshots: `python scripts/capture_ui.py` (requires `playwright install chromium`). The capture tool creates labeled test messages only in a temporary workspace and never uses your inbox or keyring.
+
+## Results
+
+*In N test sessions, triaged X emails; Y deferred, Z escalated; 0 Gmail mutations.* <!-- TODO: update with real numbers -->
+
+<!-- TODO(ghana): fill from test session logs -->
+| Metric | Value |
+| --- | --- |
+| test sessions | N |
+| emails triaged | X |
+| deferred | Y |
+| escalated | Z |
+| archived | TBD |
+| Gmail mutations | 0 |
+
+0 Gmail mutations is a hard invariant, enforced by read-only OAuth scope — not a bug count.
 
 ## License and attribution
 
