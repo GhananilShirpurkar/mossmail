@@ -1,11 +1,13 @@
 # Architecture and safety boundaries
 
-MossMail is a single-user local email triage application. The Streamlit inbox imports real Gmail messages and persists local decisions. The separate Temporal worker supplies durable background timers. Fresh databases remain empty; setup dismissal and non-secret preferences live in an additive SQLite settings table. The hosted entrypoint is a landing page and accesses no credentials or private state.
+MossMail is a single-user local email triage application. The local Streamlit inbox (`app.py`) imports real Gmail messages and persists local decisions. The separate Temporal worker supplies durable background timers. Fresh databases remain empty; setup dismissal and non-secret preferences live in an additive SQLite settings table. `streamlit_app.py` is a public landing page only—it presents the recorded walkthrough and local setup instructions and accesses no credentials, databases, or private state.
 
 ## Modules
 
 | Module | Responsibility |
 | --- | --- |
+| `app.py` | Local-only Streamlit inbox UI, first-run onboarding, and settings |
+| `streamlit_app.py` | Public landing page only (`HOSTED_PREVIEW=True`); no credentials or DB access |
 | `models.py` | Validated message, score, decision, override, and summary schemas |
 | `policy.py` | Protected senders, configurable time limits, normalized risk detection |
 | `scoring.py` | Transparent baseline and opt-in hosted TabPFN adapter |

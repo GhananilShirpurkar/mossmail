@@ -4,6 +4,12 @@
 
 MossMail is a local-first email triage assistant. Import up to 20 recent Gmail inbox messages at a time, inspect rule-based recommendations, and record what needs review, what can wait, and what you have resolved. AI summaries and durable background timers are optional integrations configured separately. Nothing is sent, drafted, deleted, archived, labeled, or marked read in Gmail.
 
+[![Animated walkthrough of MossMail with a clearly labeled fictional test inbox](docs/mossmail-demo-current.gif)](docs/mossmail-demo-current.mp4)
+
+**[Watch the 60-second walkthrough](docs/mossmail-demo-current.mp4)** · [What the recording demonstrates](docs/demo.md) · [Hosted landing page](https://mossmail.streamlit.app/)
+
+> The recording shows the actual local application: optional setup, an empty first run, a labeled test inbox, policy explanations, local parking, resolution, and decisions surviving a reload. All messages are fictional, and the [hosted landing page](https://mossmail.streamlit.app/) is not an interactive mailbox—reviewing your own mail requires a local installation and your own Google OAuth configuration.
+
 ## Architecture
 
 ```mermaid
@@ -15,16 +21,6 @@ flowchart LR
     D -.->|optional| F[Temporal<br/>background timer]
     F -.-> C
 ```
-
-## See it in a minute
-
-[![Animated walkthrough of MossMail with a clearly labeled fictional test inbox](docs/mossmail-demo-current.gif)](docs/mossmail-demo-current.mp4)
-
-**[Watch the 60-second walkthrough](docs/mossmail-demo-current.mp4)** · [What the recording demonstrates](docs/demo.md)
-
-The recording shows the actual local application: optional setup, an empty first run, a labeled test inbox, policy explanations, local parking, resolution, and decisions surviving a reload. All messages are fictional. No Gmail connection, AI inference, or Temporal service is used in this recording.
-
-The [hosted landing page](https://mossmail.streamlit.app/) presents the recording and local setup instructions. It is not an interactive mailbox. Reviewing your own mail requires a local installation and your own Google OAuth configuration.
 
 ## Default behavior and optional integrations
 
@@ -52,6 +48,10 @@ Background snooze timers need to survive real-world interruptions: cron misses j
 ### Read-only Gmail scope as a feature
 
 Giving an automated inbox tool write permissions turns every bug or prompt injection into a data-loss risk. [`GmailProvider`](mossmail/mailbox/gmail.py) enforces `gmail.readonly` at authorization URL construction and rejects any broader scope with `ScopeViolationError` during both token exchange and refresh, using OAuth 2.0 PKCE with `S256` and `state` validation. That makes the "0 Gmail mutations" guarantee (nothing is sent, drafted, deleted, archived, labeled, or marked read in Gmail) a hard design boundary rather than a missing feature. Every triage action in MossMail is strictly a local suggestion in SQLite that you choose whether to act on.
+
+> **What I Learned**
+> - **OAuth 2.0 PKCE in native apps:** Building the Gmail flow end-to-end underscored why RFC 7636 `S256` code challenges, unguessable `state` CSRF validation, and an ephemeral `127.0.0.1` loopback HTTP callback receiver (explicitly returning `204` on browser `/favicon.ico` probes so the listener does not terminate early) are much safer and cleaner than deprecated out-of-band copy-paste redirects.
+> - **Temporal `continueAsNew` for long-lived workflows:** Designing durable waiting timers highlighted how long-lived workflows avoid unbounded event-history bloat by calling `continueAsNew` to carry state into a fresh execution with a clean history. In MossMail, [`DeferredMessage`](mossmail/workflows.py) currently bounds each workflow to one parking cycle and completes, while `continueAsNew` is the natural next step if multi-cycle re-parking moves inside a single continuous workflow.
 
 ## Run locally
 

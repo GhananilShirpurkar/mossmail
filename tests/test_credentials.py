@@ -250,6 +250,25 @@ def test_keyring_write_failure_does_not_prune_fallback_file(tmp_path):
     assert store.get_secret("gemini_api_key") == "existing-secret"
 
 
+def test_keyring_write_failure_falls_back_with_explicit_consent(tmp_path):
+    creds_file = tmp_path / "creds.json"
+    failing_kr = MockKeyring(priority=5, fail_on_write=True)
+    store = CredentialStore(fallback_path=creds_file, keyring_backend=failing_kr)
+
+    assert store.is_keyring_usable() is True
+    with pytest.raises(InsecureStorageError):
+        store.set_secret("gmail_refresh_token", "refresh-tok-123", allow_unencrypted_file=False)
+    assert not creds_file.exists()
+
+    medium = store.set_secret("gmail_refresh_token", "refresh-tok-123", allow_unencrypted_file=True)
+    assert medium == "unencrypted_file"
+    assert creds_file.exists()
+    mode = creds_file.stat().st_mode
+    assert mode & (stat.S_IRWXG | stat.S_IRWXO) == 0
+    assert store.get_secret("gmail_refresh_token") == "refresh-tok-123"
+    assert store.get_storage_type("gmail_refresh_token") == "unencrypted_file"
+
+
 def test_keyring_read_failure_falls_back_to_file(tmp_path):
     class KeyringReadFail:
         priority = 5
